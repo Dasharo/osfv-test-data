@@ -6,8 +6,8 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-FTP_SUBDIR="osfv-test-data"
-PUBLIC_URL="${PUBLIC_URL:-https://dl.3mdeb.com/open-source-firmware/Dasharo/osfv-test-data}"
+FTP_REMOTE_DIR_PREFIX="www/downloads/dasharo/osfv-test-data"
+PUBLIC_URL="${PUBLIC_URL:-https://dl.3mdeb.com/dasharo/osfv-test-data}"
 
 # Never record this clone in the git-annex branch, even if annex auto-initializes
 git config annex.private true
@@ -159,7 +159,7 @@ stray_urls() {
 mirror() {
   local dir files file key url hash object served keep others other
   : "${FTP_DOMAIN:?}" "${FTP_LOGIN:?}" "${FTP_PASSWORD:?}"
-  dir="${FTP_REMOTE_DIR_PREFIX:+$FTP_REMOTE_DIR_PREFIX/}${FTP_SUBDIR}"
+  dir="${FTP_REMOTE_DIR_PREFIX:+$FTP_REMOTE_DIR_PREFIX/}"
   files=$(git annex find --include='*')
   for file in $files; do
     key=$(git annex lookupkey "$file")
@@ -183,8 +183,9 @@ mirror() {
       git annex get --key="$key"
       object=$(git annex contentlocation "$key")
       echo "Uploading $file"
+      echo "Will put $(lftp_quote "$object") into $(lftp_quote "$dir")"
       # Password via the environment, so it reaches neither ps nor the log
-      if ! LFTP_PASSWORD="$FTP_PASSWORD" lftp 2>&1 >/dev/null <<EOF
+      if ! LFTP_PASSWORD="$FTP_PASSWORD" lftp <<EOF
 set net:max-retries 2
 set net:timeout 30
 open --env-password -u $(lftp_quote "$FTP_LOGIN") $(lftp_quote "$FTP_DOMAIN")
