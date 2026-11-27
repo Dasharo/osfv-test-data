@@ -16,7 +16,7 @@ concurrency:
 skip_clone: true
 
 labels:
-  network: "*"
+  network: office
 
 steps:
   - name: publish
