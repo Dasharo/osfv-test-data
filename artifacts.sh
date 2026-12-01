@@ -27,10 +27,14 @@ list() {
   done
 }
 
+# Asks the FTP, not the git-annex branch: a URL lost from the branch must not
+# force a rebuild, a file lost from the FTP must not pass as uploaded
 on_ftp() {
-  local key
+  local key size
   key=$(git annex lookupkey "$1")
-  git annex whereis --key="$key" 2>/dev/null | grep -F "${PUBLIC_URL}/${key}" >/dev/null
+  size=${key#*-s}
+  size=${size%%--*}
+  [ "$(curl -fsIL -o /dev/null -w '%header{content-length}' "${PUBLIC_URL}/${key}")" = "$size" ]
 }
 
 build() {
@@ -171,7 +175,7 @@ mirror() {
       git annex registerurl "$key" "$other"
     done
 
-    if git annex whereis --key="$key" | grep -F "$url" >/dev/null; then
+    if on_ftp "$file"; then
       echo "$file is already on the FTP"
     else
       if [[ "$key" != SHA256E-* ]]; then
@@ -204,8 +208,9 @@ EOF
         echo "Uploading $file failed or $url does not serve it, check FTP_DOMAIN, FTP_LOGIN, FTP_PASSWORD and FTP_REMOTE_DIR_PREFIX" >&2
         exit 1
       fi
-      git annex registerurl "$key" "$url"
     fi
+    # Also when the file was already there, the branch may have lost its URL
+    git annex registerurl "$key" "$url"
 
     others=$(stray_urls "$file")
     for other in $others; do
