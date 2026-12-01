@@ -27,14 +27,28 @@ list() {
   done
 }
 
-# Asks the FTP, not the git-annex branch: a URL lost from the branch must not
-# force a rebuild, a file lost from the FTP must not pass as uploaded
+# Whether the FTP serves an artifact
 on_ftp() {
-  local key size
-  key=$(git annex lookupkey "$1")
+  local key size length rc=0
+  key=$(git annex lookupkey "$1") || return 1
   size=${key#*-s}
   size=${size%%--*}
-  [ "$(curl -fsIL -o /dev/null -w '%header{content-length}' "${PUBLIC_URL}/${key}")" = "$size" ]
+  length=$(curl -fsIL --retry 3 -o /dev/null -w '%header{content-length}' "${PUBLIC_URL}/${key}") || rc=$?
+  case $rc in
+    0) [ "$length" = "$size" ] ;;
+    22) return 1 ;;
+    *)
+      echo "Cannot reach ${PUBLIC_URL}, curl exit code $rc" >&2
+      exit 1
+      ;;
+  esac
+}
+
+# Whether the git-annex branch records the FTP URL of an artifact
+in_annex() {
+  local key
+  key=$(git annex lookupkey "$1") || return 1
+  git annex whereis --key="$key" 2>/dev/null | sed -n 's/^[[:space:]]*web: //p' | grep -xF "${PUBLIC_URL}/${key}" >/dev/null
 }
 
 build() {
@@ -158,15 +172,17 @@ stray_urls() {
   git annex whereis --key="$key" | sed -n 's/^[[:space:]]*web: //p' | { grep -vxF "$keep" || true; }
 }
 
-# Upload each annexed file as its key, then keep the FTP URL and the Makefile
-# URLs, as a fallback when the FTP is down
+# For each artifact of the Makefiles, upload it as its key and record its FTP URL
 mirror() {
   local dir files file key url hash object served keep others other
   : "${FTP_DOMAIN:?}" "${FTP_LOGIN:?}" "${FTP_PASSWORD:?}"
   dir="${FTP_REMOTE_DIR_PREFIX:+$FTP_REMOTE_DIR_PREFIX/}"
-  files=$(git annex find --include='*')
+  files=$(list)
   for file in $files; do
-    key=$(git annex lookupkey "$file")
+    if ! key=$(git annex lookupkey "$file"); then
+      echo "$file is not in the annex, run task build" >&2
+      exit 1
+    fi
     url="${PUBLIC_URL}/${key}"
 
     # Registered first, so the get below can also fetch from upstream
@@ -209,8 +225,11 @@ EOF
         exit 1
       fi
     fi
-    # Also when the file was already there, the branch may have lost its URL
-    git annex registerurl "$key" "$url"
+
+    if ! in_annex "$file"; then
+      echo "Recording $url in the git-annex branch"
+      git annex registerurl "$key" "$url"
+    fi
 
     others=$(stray_urls "$file")
     for other in $others; do
