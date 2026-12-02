@@ -57,6 +57,13 @@ tasks:
         vars:
           CMD: ./artifacts.sh build {{.DIR}}
 
+  keys:
+    desc: Regenerate the Secure Boot keys and certificates in hello-dasharo/signing
+    cmds:
+      - task: run
+        vars:
+          CMD: make -C hello-dasharo keys
+
   check:
     desc: Fail when the annexed files differ from the ARTIFACTS, or a clone is recorded in the git-annex branch
     cmds:

@@ -9,12 +9,17 @@ Build prerequisites for Fedora:
 - openssl
 - sbsigntools
 - osslsigncode
+- libfaketime
 
 Installation of mingw64-gcc compiler, or any other required package on Fedora:
 `sudo dnf install mingw64-gcc`
 
 Building `dist/` sub-directory, containing complete set of files for BAD_INFLUE Secure Boot USB stick:
 `make clean && make dist`
+
+The keys, certificates and `signing/hello-dasharo-signed-ts.efi` are committed,
+builds never regenerate them. The certificates never expire, except
+`cert_expired`. To replace them run `task keys` and commit `signing/`.
 
 List of files created in `dist/` sub-directory:
 
