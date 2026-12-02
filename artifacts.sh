@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Operations on the ARTIFACTS of */Makefile, called by the Taskfile:
-# artifacts.sh list|build DIR...|check|forget|clean|changed|mirror
+# artifacts.sh list|build DIR...|check|forget|clean|changed|mirror|verify
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -225,6 +225,30 @@ EOF
       git annex rmurl "$file" "$other"
     done
   done
+}
+
+# Download each artifact of the Makefiles from the FTP as a clone does, with
+# no fallback
+verify() {
+  local files file others failed=0
+  files=$(list)
+  for file in $files; do
+    if ! git annex lookupkey "$file" >/dev/null; then
+      echo "$file is not in the annex" >&2
+      failed=1
+    elif ! in_annex "$file"; then
+      echo "$file has no FTP URL in the git-annex branch" >&2
+      failed=1
+    elif others=$(stray_urls "$file") && [ -n "$others" ]; then
+      echo "$file has URLs other than its FTP URL:" >&2
+      echo "$others" >&2
+      failed=1
+    elif ! git annex fsck --from web "$file"; then
+      echo "$file does not download from the FTP" >&2
+      failed=1
+    fi
+  done
+  return "$failed"
 }
 
 "$@"

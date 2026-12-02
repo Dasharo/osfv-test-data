@@ -111,6 +111,13 @@ tasks:
       - task: mirror
       - git push origin master git-annex
 
+  verify:
+    desc: Download every artifact from the FTP as a clone does, without building or other sources, and fail on any that does not match its key
+    cmds:
+      - task: run
+        vars:
+          CMD: ./artifacts.sh verify
+
   ci:
     desc: CI entry point, publish the directories changed by the pushed commits
     vars:

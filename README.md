@@ -66,6 +66,10 @@ task publish DIR=iso
 `FTP_DOMAIN`, `FTP_LOGIN` and `FTP_PASSWORD` in the environment, and
 `FTP_REMOTE_DIR_PREFIX` if your FTP account needs one.
 
+`task verify` downloads every artifact from the FTP as a clone does, without
+building or other sources, and fails on any missing or not matching its key.
+CI runs it after every publish.
+
 ## Common actions
 
 * Add or update a file: put it in its directory, or add a rule that builds or

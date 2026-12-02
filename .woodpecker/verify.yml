@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 3mdeb <contact@3mdeb.com>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Download every artifact from the FTP as a clone does, with no fallback
+when:
+  - branch: master
+    event: [push, manual, cron]
+
+skip_clone: true
+
+steps:
+  - name: verify
+    image: git.3mdeb.com/dasharo/osfv-test-data-ci:latest
+    pull: true
+    environment:
+      GITEA_TOKEN:
+        from_secret: GITEA_BUILDER_TOKEN_REBASE_CI
+    commands:
+      - git init -q .
+      - git remote add origin "$(printf '%s' "$${CI_REPO_CLONE_URL}" | sed "s#^https://#https://ci:$${GITEA_TOKEN}@#")"
+      - git fetch -q origin +refs/heads/master:refs/remotes/origin/master +refs/heads/git-annex:refs/remotes/origin/git-annex
+      - git checkout -q -b master origin/master
+      - task verify
