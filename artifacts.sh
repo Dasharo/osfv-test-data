@@ -6,7 +6,7 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-FTP_REMOTE_DIR_PREFIX="www/downloads/dasharo/osfv-test-data"
+FTP_REMOTE_DIR_PREFIX=${FTP_REMOTE_DIR_PREFIX:-"www/downloads/dasharo/osfv-test-data"}
 PUBLIC_URL="${PUBLIC_URL:-https://dl.3mdeb.com/dasharo/osfv-test-data}"
 
 # Never record this clone in the git-annex branch, even if annex auto-initializes
@@ -27,15 +27,17 @@ list() {
   done
 }
 
+key_hash() {
+  local hash="${1#*--}"
+  echo "${hash%%.*}"
+}
+
 # Whether the FTP serves an artifact
 on_ftp() {
-  local key size length rc=0
-  key=$(git annex lookupkey "$1") || return 1
-  size=${key#*-s}
-  size=${size%%--*}
-  length=$(curl -fsIL --retry 3 -o /dev/null -w '%header{content-length}' "${PUBLIC_URL}/${key}") || rc=$?
+  local served rc=0
+  served=$(curl -fsSL --retry 3 "${PUBLIC_URL}/$1" | sha256sum) || rc=$?
   case $rc in
-    0) [ "$length" = "$size" ] ;;
+    0) [ "${served%% *}" = "$(key_hash "$1")" ] ;;
     22) return 1 ;;
     *)
       echo "Cannot reach ${PUBLIC_URL}, curl exit code $rc" >&2
@@ -53,6 +55,9 @@ in_annex() {
 
 build() {
   local dir artifacts artifact
+  if [ $# -eq 0 ]; then
+    set -- $(dirname */Makefile)
+  fi
   for dir in "$@"; do
     artifacts=$(makevar "$dir" ARTIFACTS)
     for artifact in $artifacts; do
@@ -84,7 +89,7 @@ forget() {
   for file in $files; do
     stray=$(stray_urls "$file")
     if [ -n "$stray" ]; then
-      echo "$file has URLs other than its FTP and Makefile URLs, run task mirror without PUBLIC_URL set:" >&2
+      echo "$file has URLs other than its FTP URL, run task mirror without PUBLIC_URL set:" >&2
       echo "$stray" >&2
       exit 1
     fi
@@ -113,7 +118,7 @@ clean() {
 
 # Directories missing an artifact on the FTP, or whose Makefile or INPUTS changed
 changed() {
-  local files artifacts file dir dirartifacts artifact inputs input
+  local files artifacts file dir dirartifacts artifact key inputs input
   local rebuilt=" " sources=() selected=()
   files=$(printf '%s' "${CI_PIPELINE_FILES:-[]}" | jq -r '.[]')
   artifacts=" $(list | tr '\n' ' ') "
@@ -127,7 +132,7 @@ changed() {
   for dir in $(dirname */Makefile); do
     dirartifacts=$(makevar "$dir" ARTIFACTS)
     for artifact in $dirartifacts; do
-      if ! on_ftp "$dir/$artifact"; then
+      if ! key=$(git annex lookupkey "$dir/$artifact") || ! on_ftp "$key"; then
         selected+=("$dir")
         continue 2
       fi
@@ -155,26 +160,16 @@ lftp_quote() {
   printf '"%s"' "${s//\"/\\\"}"
 }
 
-# URLs in the Makefile recipe of an annexed file
-makefile_urls() {
-  local dir="${1%/*}" recipe
-  [ -f "$dir/Makefile" ] || return 0
-  recipe=$(make -n -B --no-print-directory -C "$dir" "${1##*/}")
-  { grep -oE 'https?://[^[:space:]"'\'']+' || true; } <<<"$recipe"
-}
-
-# URLs of an annexed file other than its FTP and Makefile URLs, such as a test
-# server's
+# URLs of an annexed file other than its FTP URL
 stray_urls() {
-  local key keep
+  local key
   key=$(git annex lookupkey "$1")
-  keep=$(makefile_urls "$1")$'\n'"${PUBLIC_URL}/${key}"
-  git annex whereis --key="$key" | sed -n 's/^[[:space:]]*web: //p' | { grep -vxF "$keep" || true; }
+  git annex whereis --key="$key" | sed -n 's/^[[:space:]]*web: //p' | { grep -vxF "${PUBLIC_URL}/${key}" || true; }
 }
 
 # For each artifact of the Makefiles, upload it as its key and record its FTP URL
 mirror() {
-  local dir files file key url hash object served keep others other
+  local dir files file key url object others other
   : "${FTP_DOMAIN:?}" "${FTP_LOGIN:?}" "${FTP_PASSWORD:?}"
   dir="${FTP_REMOTE_DIR_PREFIX:+$FTP_REMOTE_DIR_PREFIX/}"
   files=$(list)
@@ -184,24 +179,18 @@ mirror() {
       exit 1
     fi
     url="${PUBLIC_URL}/${key}"
+    if [[ "$key" != SHA256E-* ]]; then
+      echo "$file has no checksum, run: git annex migrate --backend=SHA256E $file" >&2
+      exit 1
+    fi
 
-    # Registered first, so the get below can also fetch from upstream
-    keep=$(makefile_urls "$file")
-    for other in $keep; do
-      git annex registerurl "$key" "$other"
-    done
-
-    if on_ftp "$file"; then
+    if on_ftp "$key"; then
       echo "$file is already on the FTP"
     else
-      if [[ "$key" != SHA256E-* ]]; then
-        echo "$file has no checksum, run: git annex migrate --backend=SHA256E $file" >&2
+      if ! object=$(git annex contentlocation "$key"); then
+        echo "$file is neither on the FTP nor here, run task build DIR=${file%%/*}" >&2
         exit 1
       fi
-      hash="${key#*--}"
-      hash="${hash%%.*}"
-      git annex get --key="$key"
-      object=$(git annex contentlocation "$key")
       echo "Uploading $file"
       echo "Will put $(lftp_quote "$object") into $(lftp_quote "$dir")"
       # Password via the environment, so it reaches neither ps nor the log
@@ -220,7 +209,7 @@ EOF
       fi
 
       echo "Verifying $url"
-      if ! served=$(curl -fL --progress-bar "$url" | sha256sum) || [ "${served%% *}" != "$hash" ]; then
+      if ! on_ftp "$key"; then
         echo "Uploading $file failed or $url does not serve it, check FTP_DOMAIN, FTP_LOGIN, FTP_PASSWORD and FTP_REMOTE_DIR_PREFIX" >&2
         exit 1
       fi

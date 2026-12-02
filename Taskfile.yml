@@ -55,7 +55,7 @@ tasks:
     cmds:
       - task: run
         vars:
-          CMD: ./artifacts.sh build {{if .DIR}}{{.DIR}}{{else}}$(dirname */Makefile){{end}}
+          CMD: ./artifacts.sh build {{.DIR}}
 
   check:
     desc: Fail when the annexed files differ from the ARTIFACTS, or a clone is recorded in the git-annex branch
@@ -68,7 +68,7 @@ tasks:
     desc: Prune every clone recorded in the git-annex branch and force push it
     prompt: This rewrites and force pushes the git-annex branch. Continue?
     preconditions:
-      - sh: '[ -z "${PUBLIC_URL:-}" ]'
+      - sh: '[ -z "${PUBLIC_URL:-}" ] || [ -d "$(git remote get-url origin)" ]'
         msg: PUBLIC_URL is for local tests with task mirror, forget would push its URLs
     cmds:
       - task: run
@@ -84,11 +84,11 @@ tasks:
           CMD: ./artifacts.sh mirror
 
   publish:
-    desc: Build the ARTIFACTS of DIR, commit them, mirror everything to the FTP and push master
+    desc: Build the ARTIFACTS of DIR, commit them, mirror to the FTP and push master
     preconditions:
       - sh: '[ "$(git rev-parse --abbrev-ref HEAD)" = master ]'
         msg: Run from the master branch
-      - sh: '[ -z "${PUBLIC_URL:-}" ]'
+      - sh: '[ -z "${PUBLIC_URL:-}" ] || [ -d "$(git remote get-url origin)" ]'
         msg: PUBLIC_URL is for local tests with task mirror, publish would push its URLs
     cmds:
       # Publish commits only artifacts, built from committed sources
